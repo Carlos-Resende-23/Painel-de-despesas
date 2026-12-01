@@ -12,14 +12,28 @@ function textoNormalizado(elemento: Element | null): string {
   return elemento?.textContent?.replace(/\s/g, " ") ?? ""
 }
 
-async function inicializarPainel(despesasSalvas?: unknown): Promise<void> {
+async function inicializarPainel(
+  despesasSalvas?: unknown,
+  receitasSalvas?: unknown,
+): Promise<void> {
   vi.resetModules()
   document.body.innerHTML = corpo
   localStorage.clear()
   if (despesasSalvas) {
     localStorage.setItem("painel-despesas:v1", JSON.stringify(despesasSalvas))
   }
+  if (receitasSalvas) {
+    localStorage.setItem(
+      "painel-despesas:receitas:v1",
+      JSON.stringify(receitasSalvas),
+    )
+  }
   await import("../src/main.ts")
+}
+
+function dataDoMesAtual(): string {
+  const data = new Date()
+  return `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`
 }
 
 function preencherDespesa(): void {
@@ -49,8 +63,62 @@ describe("interface do painel", () => {
     expect(textoNormalizado(document.querySelector("#total-geral"))).toBe(
       "R$ 0,00",
     )
+    expect(textoNormalizado(document.querySelector("#taxa-economia"))).toBe(
+      "Cadastre uma receita para ver sua taxa de economia.",
+    )
     expect(document.querySelector("#lista-vazia")?.hasAttribute("hidden")).toBe(false)
     expect(document.querySelectorAll("#lista-despesas > li")).toHaveLength(0)
+  })
+
+  test("mostra a taxa de economia e sinaliza despesas acima da renda", async () => {
+    const data = dataDoMesAtual()
+    await inicializarPainel(
+      [
+        {
+          id: "despesa-existente",
+          titulo: "Mercado",
+          valor: 400,
+          categoria: "alimento",
+          data,
+        },
+      ],
+      [
+        {
+          id: "receita-existente",
+          titulo: "Salário",
+          valor: 1000,
+          data,
+        },
+      ],
+    )
+
+    expect(textoNormalizado(document.querySelector("#taxa-economia"))).toBe(
+      "Você guardou R$ 600,00 (60% da renda).",
+    )
+
+    await inicializarPainel(
+      [
+        {
+          id: "despesa-existente",
+          titulo: "Mercado",
+          valor: 1200,
+          categoria: "alimento",
+          data,
+        },
+      ],
+      [
+        {
+          id: "receita-existente",
+          titulo: "Salário",
+          valor: 1000,
+          data,
+        },
+      ],
+    )
+
+    expect(textoNormalizado(document.querySelector("#taxa-economia"))).toBe(
+      "As despesas superaram a renda em R$ 200,00 (20% da renda).",
+    )
   })
 
   test("valida os campos antes de adicionar uma despesa", () => {
@@ -288,6 +356,8 @@ describe("interface do painel", () => {
 
   test("cadastra receita e calcula o saldo disponível do mês", () => {
     preencherDespesa()
+    document.querySelector<HTMLInputElement>("#data-despesa")!.value =
+      dataDoMesAtual()
     document
       .querySelector<HTMLFormElement>("#form-despesa")!
       .dispatchEvent(
@@ -298,7 +368,7 @@ describe("interface do painel", () => {
       "Salário"
     document.querySelector<HTMLInputElement>("#receita-valor")!.value = "1000"
     document.querySelector<HTMLInputElement>("#receita-data")!.value =
-      "2026-11-21"
+      dataDoMesAtual()
     document.querySelector<HTMLTextAreaElement>("#receita-observacao")!.value =
       "Pagamento mensal"
 
@@ -322,7 +392,7 @@ describe("interface do painel", () => {
     ).toMatchObject({
       titulo: "Salário",
       valor: 1000,
-      data: "2026-11-21",
+      data: dataDoMesAtual(),
       observacao: "Pagamento mensal",
     })
   })

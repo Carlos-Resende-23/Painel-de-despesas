@@ -142,6 +142,8 @@ const saldoDisponivel =
   selecionarElemento<HTMLParagraphElement>("#saldo-disponivel")
 const saldoStatus =
   selecionarElemento<HTMLParagraphElement>("#saldo-status")
+const taxaEconomia =
+  selecionarElemento<HTMLParagraphElement>("#taxa-economia")
 const quantidadeDespesas = selecionarElemento<HTMLParagraphElement>(
   "#quantidade-despesas",
 )
@@ -944,6 +946,20 @@ function atualizarResumo(): void {
     saldoMes >= 0
       ? `Saldo positivo em ${formatarNomeMes(mesEmFoco)}.`
       : `Saldo negativo em ${formatarNomeMes(mesEmFoco)}.`
+  if (totalReceitasMes <= 0) {
+    taxaEconomia.textContent =
+      "Cadastre uma receita para ver sua taxa de economia."
+  } else if (saldoMes >= 0) {
+    const percentualEconomizado = Math.round((saldoMes / totalReceitasMes) * 100)
+    taxaEconomia.textContent =
+      `Você guardou ${formatadorMoeda.format(saldoMes)} (${percentualEconomizado}% da renda).`
+  } else {
+    const percentualAcimaDaRenda = Math.round(
+      (Math.abs(saldoMes) / totalReceitasMes) * 100,
+    )
+    taxaEconomia.textContent =
+      `As despesas superaram a renda em ${formatadorMoeda.format(Math.abs(saldoMes))} (${percentualAcimaDaRenda}% da renda).`
+  }
   quantidadeDespesas.textContent = `${despesasVisiveis.length} ${despesasVisiveis.length === 1 ? "despesa" : "despesas"} ${filtroMes.value === "todos" ? "no total" : `em ${formatarNomeMes(mesEmFoco)}`}`
   contadorLista.textContent = `${despesasVisiveis.length} ${despesasVisiveis.length === 1 ? "item" : "itens"}`
 
