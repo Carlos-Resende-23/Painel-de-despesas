@@ -28,6 +28,15 @@
               0 despesas nesta sessão
             </p>
           </div>
+          <div class="recurring-panel">
+            <p class="summary-label">Receitas do mês</p>
+            <p id="total-receitas" class="summary-note">R$ 0,00</p>
+          </div>
+          <div class="budget-panel">
+            <p class="summary-label">Saldo disponível</p>
+            <p id="saldo-disponivel" class="total-value">R$ 0,00</p>
+            <p id="saldo-status" class="summary-note">Receitas menos despesas do mês.</p>
+          </div>
 
           <div class="budget-panel">
             <p class="summary-label">Meta mensal</p>
@@ -340,6 +349,82 @@
               </div>
             </div>
           </form>
+        </section>
+
+        <section class="form-card" aria-labelledby="receita-form-title">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Entrada de dinheiro</p>
+              <h2 id="receita-form-title">Adicionar receita</h2>
+            </div>
+            <span class="form-step" aria-hidden="true">02</span>
+          </div>
+
+          <form id="form-receita" novalidate>
+            <div class="form-fields">
+              <div class="field field-title">
+                <label for="receita-titulo">Descrição</label>
+                <input
+                  id="receita-titulo"
+                  type="text"
+                  placeholder="Ex.: Salário"
+                  autocomplete="off"
+                  maxlength="80"
+                  required
+                />
+              </div>
+              <div class="field">
+                <label for="receita-valor">Valor</label>
+                <div class="amount-input">
+                  <span aria-hidden="true">R$</span>
+                  <input
+                    id="receita-valor"
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    inputmode="decimal"
+                    placeholder="0,00"
+                    required
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="receita-data">Data</label>
+                <input id="receita-data" type="date" required />
+              </div>
+              <div class="field field-observacao">
+                <label for="receita-observacao">Observação <span>(opcional)</span></label>
+                <textarea
+                  id="receita-observacao"
+                  maxlength="500"
+                  rows="3"
+                  placeholder="Ex.: pagamento mensal"
+                ></textarea>
+              </div>
+            </div>
+            <div class="form-actions">
+              <p
+                id="receita-mensagem"
+                class="form-message"
+                role="status"
+                aria-live="polite"
+              ></p>
+              <button id="submit-receita" class="submit-button" type="submit">
+                <span aria-hidden="true">+</span> Adicionar receita
+              </button>
+            </div>
+          </form>
+
+          <div class="forecast-heading" style="margin-top: 24px">
+            <div>
+              <p class="eyebrow">Movimentações</p>
+              <h3 id="receitas-lista-titulo">Receitas recentes</h3>
+            </div>
+          </div>
+          <p id="receitas-vazias" class="forecast-empty">
+            Nenhuma receita cadastrada.
+          </p>
+          <ul id="lista-receitas" class="expense-list"></ul>
         </section>
 
         <section class="forecast-section" aria-labelledby="forecast-title">

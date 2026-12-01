@@ -44,3 +44,11 @@ export type Despesa = {
   parcelamento?: Parcelamento
   parcela?: Parcela
 }
+
+export type Receita = {
+  id: string
+  titulo: string
+  valor: number
+  data: string
+  observacao?: string
+}

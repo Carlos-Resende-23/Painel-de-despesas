@@ -286,6 +286,47 @@ describe("interface do painel", () => {
     })
   })
 
+  test("cadastra receita e calcula o saldo disponível do mês", () => {
+    preencherDespesa()
+    document
+      .querySelector<HTMLFormElement>("#form-despesa")!
+      .dispatchEvent(
+        new SubmitEvent("submit", { bubbles: true, cancelable: true }),
+      )
+
+    document.querySelector<HTMLInputElement>("#receita-titulo")!.value =
+      "Salário"
+    document.querySelector<HTMLInputElement>("#receita-valor")!.value = "1000"
+    document.querySelector<HTMLInputElement>("#receita-data")!.value =
+      "2026-11-21"
+    document.querySelector<HTMLTextAreaElement>("#receita-observacao")!.value =
+      "Pagamento mensal"
+
+    document
+      .querySelector<HTMLFormElement>("#form-receita")!
+      .dispatchEvent(
+        new SubmitEvent("submit", { bubbles: true, cancelable: true }),
+      )
+
+    expect(document.querySelectorAll("#lista-receitas > li")).toHaveLength(1)
+    expect(textoNormalizado(document.querySelector("#total-receitas"))).toBe(
+      "R$ 1.000,00",
+    )
+    expect(textoNormalizado(document.querySelector("#saldo-disponivel"))).toBe(
+      "R$ 874,50",
+    )
+    expect(
+      JSON.parse(
+        localStorage.getItem("painel-despesas:receitas:v1") ?? "[]",
+      )[0],
+    ).toMatchObject({
+      titulo: "Salário",
+      valor: 1000,
+      data: "2026-11-21",
+      observacao: "Pagamento mensal",
+    })
+  })
+
   test("bloqueia alterações quando os dados persistidos estão corrompidos", async () => {
     vi.resetModules()
     document.body.innerHTML = corpo

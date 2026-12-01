@@ -9,6 +9,7 @@ import {
   encontrarDespesaDuplicada,
   ordenarDespesas,
   somarDespesas,
+  somarReceitas,
   somarValores,
   type OcorrenciaPrevista,
 } from "./domain.ts"
@@ -22,6 +23,7 @@ import {
   type FormaPagamento,
   type FrequenciaRecorrencia,
   type LimitesCategoria,
+  type Receita,
 } from "./types.ts"
 
 function obterDataISOlocal(data = new Date()): string {
@@ -67,6 +69,10 @@ const estadoInicial = repositorio.carregar()
 const despesas: Despesa[] = estadoInicial.despesas.map((despesa) => ({
   ...despesa,
   data: obterDataParaFormulario(despesa.data),
+}))
+const receitas: Receita[] = estadoInicial.receitas.map((receita) => ({
+  ...receita,
+  data: obterDataParaFormulario(receita.data),
 }))
 let despesasBloqueadas = estadoInicial.erro !== null
 let dadosDespesasBrutos = estadoInicial.dadosBrutos
@@ -130,6 +136,12 @@ const botaoExportarDadosBrutos = selecionarElemento<HTMLButtonElement>(
   "#exportar-dados-brutos",
 )
 const totalGeral = selecionarElemento<HTMLParagraphElement>("#total-geral")
+const totalReceitas =
+  selecionarElemento<HTMLParagraphElement>("#total-receitas")
+const saldoDisponivel =
+  selecionarElemento<HTMLParagraphElement>("#saldo-disponivel")
+const saldoStatus =
+  selecionarElemento<HTMLParagraphElement>("#saldo-status")
 const quantidadeDespesas = selecionarElemento<HTMLParagraphElement>(
   "#quantidade-despesas",
 )
@@ -218,6 +230,22 @@ const mensagemDesfazerExclusao = selecionarElemento<HTMLSpanElement>(
 const botaoDesfazerExclusao = selecionarElemento<HTMLButtonElement>(
   "#desfazer-exclusao-botao",
 )
+const formReceita =
+  selecionarElemento<HTMLFormElement>("#form-receita")
+const receitaTitulo =
+  selecionarElemento<HTMLInputElement>("#receita-titulo")
+const receitaValor =
+  selecionarElemento<HTMLInputElement>("#receita-valor")
+const receitaData =
+  selecionarElemento<HTMLInputElement>("#receita-data")
+const receitaObservacao =
+  selecionarElemento<HTMLTextAreaElement>("#receita-observacao")
+const receitaMensagem =
+  selecionarElemento<HTMLParagraphElement>("#receita-mensagem")
+const listaReceitas =
+  selecionarElemento<HTMLUListElement>("#lista-receitas")
+const receitasVazias =
+  selecionarElemento<HTMLParagraphElement>("#receitas-vazias")
 
 let despesaEmEdicaoId: string | null = null
 let parcelaEmEdicaoBloqueada = false
@@ -901,12 +929,21 @@ function atualizarResumo(): void {
   const metaMensal = Number(inputMetaMensal.value || 0)
   const mesEmFoco =
     filtroMes.value === "todos" ? obterMesDaData() : filtroMes.value
+  const totalReceitasMes = somarReceitas(receitas, mesEmFoco)
+  const totalDespesasMes = somarDespesas(despesas, { mes: mesEmFoco })
+  const saldoMes = somarValores([totalReceitasMes, -totalDespesasMes])
   const despesasRecorrentes = despesas.filter((despesa) => despesa.recorrente)
   const totalRecorrente = somarValores(
     despesasRecorrentes.map(({ valor }) => valor),
   )
 
   totalGeral.textContent = formatadorMoeda.format(total)
+  totalReceitas.textContent = formatadorMoeda.format(totalReceitasMes)
+  saldoDisponivel.textContent = formatadorMoeda.format(saldoMes)
+  saldoStatus.textContent =
+    saldoMes >= 0
+      ? `Saldo positivo em ${formatarNomeMes(mesEmFoco)}.`
+      : `Saldo negativo em ${formatarNomeMes(mesEmFoco)}.`
   quantidadeDespesas.textContent = `${despesasVisiveis.length} ${despesasVisiveis.length === 1 ? "despesa" : "despesas"} ${filtroMes.value === "todos" ? "no total" : `em ${formatarNomeMes(mesEmFoco)}`}`
   contadorLista.textContent = `${despesasVisiveis.length} ${despesasVisiveis.length === 1 ? "item" : "itens"}`
 
@@ -1015,6 +1052,67 @@ function atualizarResumo(): void {
 function salvarDespesas(): boolean {
   if (despesasBloqueadas) return false
   return repositorio.salvarDespesas(despesas)
+}
+
+function salvarReceitas(): boolean {
+  if (despesasBloqueadas) return false
+  return repositorio.salvarReceitas(receitas)
+}
+
+function renderizarReceitas(): void {
+  listaReceitas.innerHTML = ""
+  receitasVazias.hidden = receitas.length > 0
+
+  const receitasOrdenadas = [...receitas].sort((a, b) =>
+    (b.data ?? "").localeCompare(a.data ?? ""),
+  )
+
+  for (const receita of receitasOrdenadas) {
+    const item = document.createElement("li")
+    item.className = "expense-item"
+
+    const conteudo = document.createElement("div")
+    conteudo.className = "expense-details"
+
+    const titulo = document.createElement("strong")
+    titulo.className = "expense-title"
+    titulo.textContent = receita.titulo
+
+    const meta = document.createElement("span")
+    meta.className = "expense-meta"
+    meta.textContent = formatarData(receita.data)
+
+    const observacao = document.createElement("p")
+    observacao.className = "expense-observation"
+    observacao.textContent = receita.observacao ?? ""
+    observacao.hidden = !receita.observacao
+
+    conteudo.append(titulo, meta, observacao)
+
+    const valor = document.createElement("strong")
+    valor.className = "expense-amount"
+    valor.textContent = formatadorMoeda.format(receita.valor)
+
+    const excluir = document.createElement("button")
+    excluir.type = "button"
+    excluir.className = "expense-action"
+    excluir.textContent = "Excluir"
+    excluir.disabled = despesasBloqueadas
+    excluir.addEventListener("click", () => {
+      const indice = receitas.findIndex((itemAtual) => itemAtual.id === receita.id)
+      if (indice < 0) return
+      receitas.splice(indice, 1)
+      const foiSalva = salvarReceitas()
+      renderizarReceitas()
+      atualizarResumo()
+      receitaMensagem.textContent = foiSalva
+        ? "Receita excluída."
+        : "Receita excluída, mas não foi possível salvar neste navegador."
+    })
+
+    item.append(conteudo, valor, excluir)
+    listaReceitas.append(item)
+  }
 }
 
 function atualizarVisibilidadeTiposDespesa(): void {
@@ -1391,6 +1489,7 @@ function exportarBackup(): void {
 
   const backup = criarBackupExportado(
     despesas,
+    receitas,
     Number(inputMetaMensal.value || 0),
     limitesCategoria,
   )
@@ -1449,6 +1548,10 @@ async function importarBackup(arquivo: File): Promise<void> {
 
   despesas.splice(0, despesas.length)
   backup.despesas.forEach((despesa) => despesas.push({ ...despesa }))
+  receitas.splice(0, receitas.length)
+  ;(backup.receitas ?? []).forEach((receita) =>
+    receitas.push({ ...receita }),
+  )
   despesasBloqueadas = false
   dadosDespesasBrutos = null
   erroCarregamentoDespesas = null
@@ -1617,6 +1720,62 @@ form.addEventListener("submit", (evento: SubmitEvent) => {
   tituloInput.focus()
 })
 
+formReceita.addEventListener("submit", (evento: SubmitEvent) => {
+  evento.preventDefault()
+  if (despesasBloqueadas) return
+
+  receitaTitulo.removeAttribute("aria-invalid")
+  receitaValor.removeAttribute("aria-invalid")
+  receitaData.removeAttribute("aria-invalid")
+  receitaObservacao.removeAttribute("aria-invalid")
+
+  const titulo = receitaTitulo.value.trim()
+  const valor = Number(receitaValor.value)
+  const data = receitaData.value
+  const observacao = receitaObservacao.value.trim()
+
+  const camposInvalidos: HTMLInputElement[] = []
+  if (!titulo) camposInvalidos.push(receitaTitulo)
+  if (!Number.isFinite(valor) || valor <= 0) camposInvalidos.push(receitaValor)
+  if (!data) camposInvalidos.push(receitaData)
+
+  if (camposInvalidos.length > 0) {
+    camposInvalidos.forEach((campo) => campo.setAttribute("aria-invalid", "true"))
+    receitaMensagem.textContent =
+      "Preencha descrição, valor maior que zero e data."
+    camposInvalidos[0].focus()
+    return
+  }
+  if (observacao.length > 500) {
+    receitaObservacao.setAttribute("aria-invalid", "true")
+    receitaMensagem.textContent =
+      "A observação deve ter no máximo 500 caracteres."
+    receitaObservacao.focus()
+    return
+  }
+
+  const novaReceita: Receita = {
+    id: crypto.randomUUID(),
+    titulo,
+    valor,
+    data,
+    ...(observacao ? { observacao } : {}),
+  }
+  receitas.push(novaReceita)
+
+  const foiSalva = salvarReceitas()
+  receitaTitulo.value = ""
+  receitaValor.value = ""
+  receitaData.value = obterDataISOlocal()
+  receitaObservacao.value = ""
+  renderizarReceitas()
+  atualizarResumo()
+  receitaMensagem.textContent = foiSalva
+    ? "Receita adicionada."
+    : "Receita adicionada, mas não foi possível salvar neste navegador."
+  receitaTitulo.focus()
+})
+
 botaoCancelarEdicao.addEventListener("click", () => {
   limparFormulario()
   mensagemFormulario.textContent = "Edição cancelada."
@@ -1641,6 +1800,11 @@ function atualizarAvisoArmazenamento(): void {
   for (const controle of form.querySelectorAll<
     HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | HTMLButtonElement
   >("input, select, textarea, button")) {
+    controle.disabled = despesasBloqueadas
+  }
+  for (const controle of formReceita.querySelectorAll<
+    HTMLInputElement | HTMLTextAreaElement | HTMLButtonElement
+  >("input, textarea, button")) {
     controle.disabled = despesasBloqueadas
   }
   botaoExportarBackup.disabled = despesasBloqueadas
@@ -1777,5 +1941,7 @@ inicializarLimitesCategoria()
 atualizarVisibilidadeTiposDespesa()
 atualizarListaMeses()
 renderizarLista()
+receitaData.value = obterDataISOlocal()
+renderizarReceitas()
 atualizarResumo()
 limparFormulario()

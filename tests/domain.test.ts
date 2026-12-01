@@ -14,6 +14,7 @@ import {
   ordenarDespesas,
   salvarBackupImportado,
   somarDespesas,
+  somarReceitas,
   somarValores,
   type ArmazenamentoBackup,
   type Backup,
@@ -27,6 +28,7 @@ import {
 
 const chaves: ChavesBackup = {
   despesas: "despesas",
+  receitas: "receitas",
   metaMensal: "meta",
   limitesCategoria: "limites",
 }
@@ -145,6 +147,22 @@ test("calcula total mensal e por categoria excluindo outros meses", () => {
     somarDespesas(despesas, { mes: "2026-03", categoria: "alimento" }),
     0.3,
   )
+})
+
+test("calcula receitas mensais e o saldo disponível", () => {
+  const receitas = [
+    { id: "r1", titulo: "Salário", valor: 3000, data: "2026-03-05" },
+    { id: "r2", titulo: "Freela", valor: 500.5, data: "2026-04-10" },
+  ]
+  const despesas = [
+    criarDespesa({ valor: 1200.25, data: "2026-03-10" }),
+    criarDespesa({ id: "2", valor: 300, data: "2026-04-10" }),
+  ]
+
+  const receitasMarco = somarReceitas(receitas, "2026-03")
+  const despesasMarco = somarDespesas(despesas, { mes: "2026-03" })
+  assert.equal(receitasMarco, 3000)
+  assert.equal(somarValores([receitasMarco, -despesasMarco]), 1799.75)
 })
 
 test("calcula evolução mensal e variação com relação ao mês anterior", () => {
@@ -390,6 +408,7 @@ test("gera backup exportável que passa pela validação de importação", () =>
   const despesas = [criarDespesa()]
   const backup = criarBackupExportado(
     despesas,
+    [{ id: "receita-1", titulo: "Salário", valor: 3000, data: "2026-11-05" }],
     500,
     { outros: 100 },
     "2026-11-04T12:00:00.000Z",

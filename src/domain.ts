@@ -7,18 +7,21 @@ import {
   type LimitesCategoria,
   type OrdenacaoDespesas,
   type Parcelamento,
+  type Receita,
 } from "./types.ts"
 
 export type Backup = {
   formato: "painel-de-despesas"
   versao: 1
   despesas: Despesa[]
+  receitas?: Receita[]
   metaMensal: number
   limitesCategoria?: LimitesCategoria
 }
 
 export type ChavesBackup = {
   despesas: string
+  receitas: string
   metaMensal: string
   limitesCategoria: string
 }
@@ -582,6 +585,65 @@ export function ehDespesa(valor: unknown): valor is Despesa {
   )
 }
 
+export function ehReceita(valor: unknown): valor is Receita {
+  if (typeof valor !== "object" || valor === null || Array.isArray(valor)) {
+    return false
+  }
+
+  const registro = valor as Record<string, unknown>
+  return (
+    typeof registro.id === "string" &&
+    registro.id.trim().length > 0 &&
+    typeof registro.titulo === "string" &&
+    registro.titulo.trim().length > 0 &&
+    typeof registro.valor === "number" &&
+    Number.isFinite(registro.valor) &&
+    registro.valor > 0 &&
+    typeof registro.data === "string" &&
+    ehDataValida(registro.data) &&
+    (typeof registro.observacao === "undefined" ||
+      (typeof registro.observacao === "string" &&
+        registro.observacao.length <= 500))
+  )
+}
+
+export type ResultadoCarregamentoReceitas = {
+  receitas: Receita[]
+  corrompido: boolean
+}
+
+export function interpretarReceitasArmazenadas(
+  dados: string | null,
+): ResultadoCarregamentoReceitas {
+  if (dados === null) return { receitas: [], corrompido: false }
+
+  let estado: unknown
+  try {
+    estado = JSON.parse(dados)
+  } catch {
+    return { receitas: [], corrompido: true }
+  }
+
+  let registros: unknown[]
+  if (Array.isArray(estado)) {
+    registros = estado
+  } else if (
+    typeof estado === "object" &&
+    estado !== null &&
+    Array.isArray((estado as { receitas?: unknown }).receitas)
+  ) {
+    registros = (estado as { receitas: unknown[] }).receitas
+  } else {
+    return { receitas: [], corrompido: true }
+  }
+
+  const receitas = registros.filter(ehReceita)
+  return {
+    receitas,
+    corrompido: receitas.length !== registros.length,
+  }
+}
+
 export function interpretarDespesasArmazenadas(
   dados: string | null,
 ): ResultadoCarregamentoDespesas {
@@ -655,6 +717,17 @@ export function ehBackup(valor: unknown): valor is Backup {
     ids.add(despesa.id)
   }
 
+  if (typeof backup.receitas !== "undefined") {
+    if (!Array.isArray(backup.receitas)) return false
+    const idsReceitas = new Set<string>()
+    for (const receita of backup.receitas) {
+      if (!ehReceita(receita) || !receita.id.trim() || idsReceitas.has(receita.id)) {
+        return false
+      }
+      idsReceitas.add(receita.id)
+    }
+  }
+
   return true
 }
 
@@ -682,6 +755,25 @@ export function somarDespesas(
 
     if (mesCorrespondente && categoriaCorrespondente) {
       totalEmCentavos += Math.round(despesa.valor * 100)
+    }
+  }
+
+  return totalEmCentavos / 100
+}
+
+export function somarReceitas(
+  receitas: readonly Receita[],
+  mes?: string,
+): number {
+  const hoje = dataISOlocal(new Date())
+  let totalEmCentavos = 0
+
+  for (const receita of receitas) {
+    if (
+      mes === undefined ||
+      normalizarData(receita.data, hoje).slice(0, 7) === mes
+    ) {
+      totalEmCentavos += Math.round(receita.valor * 100)
     }
   }
 
@@ -794,6 +886,7 @@ export const obterVariacaoMensal = calcularVariacaoMensal
 
 export function criarBackupExportado(
   despesas: Despesa[],
+  receitas: Receita[],
   metaMensal: number,
   limitesCategoria: LimitesCategoria,
   exportadoEm = new Date().toISOString(),
@@ -803,6 +896,7 @@ export function criarBackupExportado(
     versao: 1,
     exportadoEm,
     despesas,
+    receitas,
     metaMensal,
     limitesCategoria,
   }
@@ -907,11 +1001,13 @@ export function salvarBackupImportado(
   backup: Backup,
 ): "salvo" | "falhou" | "falhou-parcial" {
   let despesasAnteriores: string | null
+  let receitasAnteriores: string | null
   let metaAnterior: string | null
   let limitesAnteriores: string | null
 
   try {
     despesasAnteriores = armazenamento.getItem(chaves.despesas)
+    receitasAnteriores = armazenamento.getItem(chaves.receitas)
     metaAnterior = armazenamento.getItem(chaves.metaMensal)
     limitesAnteriores = armazenamento.getItem(chaves.limitesCategoria)
   } catch {
@@ -919,11 +1015,17 @@ export function salvarBackupImportado(
   }
 
   let despesasGravadas = false
+  let receitasGravadas = false
   let metaGravada = false
   let limitesGravados = false
   try {
     armazenamento.setItem(chaves.despesas, JSON.stringify(backup.despesas))
     despesasGravadas = true
+    armazenamento.setItem(
+      chaves.receitas,
+      JSON.stringify(backup.receitas ?? []),
+    )
+    receitasGravadas = true
     armazenamento.setItem(chaves.metaMensal, String(backup.metaMensal))
     metaGravada = true
     armazenamento.setItem(
@@ -943,6 +1045,13 @@ export function salvarBackupImportado(
     const metaRestaurada =
       !metaGravada ||
       restaurarValorArmazenado(armazenamento, chaves.metaMensal, metaAnterior)
+    const receitasRestauradas =
+      !receitasGravadas ||
+      restaurarValorArmazenado(
+        armazenamento,
+        chaves.receitas,
+        receitasAnteriores,
+      )
     const limitesRestaurados =
       !limitesGravados ||
       restaurarValorArmazenado(
@@ -950,7 +1059,10 @@ export function salvarBackupImportado(
         chaves.limitesCategoria,
         limitesAnteriores,
       )
-    return despesasRestauradas && metaRestaurada && limitesRestaurados
+    return despesasRestauradas &&
+      receitasRestauradas &&
+      metaRestaurada &&
+      limitesRestaurados
       ? "falhou"
       : "falhou-parcial"
   }
