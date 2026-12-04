@@ -397,6 +397,98 @@ describe("interface do painel", () => {
     })
   })
 
+  test("edita uma receita existente e atualiza o saldo", async () => {
+    const data = dataDoMesAtual()
+    await inicializarPainel(
+      [],
+      [
+        {
+          id: "receita-existente",
+          titulo: "Salário",
+          valor: 1000,
+          data,
+          observacao: "Valor inicial",
+        },
+      ],
+    )
+
+    document
+      .querySelector<HTMLButtonElement>("#lista-receitas .expense-edit")!
+      .click()
+    expect(
+      document.querySelector<HTMLInputElement>("#receita-titulo")!.value,
+    ).toBe("Salário")
+    expect(
+      document.querySelector<HTMLButtonElement>("#cancelar-edicao-receita")!
+        .hidden,
+    ).toBe(false)
+
+    document.querySelector<HTMLInputElement>("#receita-titulo")!.value =
+      "Salário atualizado"
+    document.querySelector<HTMLInputElement>("#receita-valor")!.value = "1250"
+    document.querySelector<HTMLTextAreaElement>("#receita-observacao")!.value =
+      ""
+    document
+      .querySelector<HTMLFormElement>("#form-receita")!
+      .dispatchEvent(
+        new SubmitEvent("submit", { bubbles: true, cancelable: true }),
+      )
+
+    expect(document.querySelectorAll("#lista-receitas > li")).toHaveLength(1)
+    expect(
+      JSON.parse(
+        localStorage.getItem("painel-despesas:receitas:v1") ?? "[]",
+      )[0],
+    ).toEqual({
+      id: "receita-existente",
+      titulo: "Salário atualizado",
+      valor: 1250,
+      data,
+    })
+    expect(textoNormalizado(document.querySelector("#total-receitas"))).toBe(
+      "R$ 1.250,00",
+    )
+    expect(textoNormalizado(document.querySelector("#receita-mensagem"))).toBe(
+      "Receita atualizada.",
+    )
+  })
+
+  test("cancela edição de receita sem alterar os dados salvos", async () => {
+    await inicializarPainel(
+      [],
+      [
+        {
+          id: "receita-existente",
+          titulo: "Salário",
+          valor: 1000,
+          data: dataDoMesAtual(),
+        },
+      ],
+    )
+
+    document
+      .querySelector<HTMLButtonElement>("#lista-receitas .expense-edit")!
+      .click()
+    document.querySelector<HTMLInputElement>("#receita-titulo")!.value =
+      "Alteração não salva"
+    document
+      .querySelector<HTMLButtonElement>("#cancelar-edicao-receita")!
+      .click()
+
+    expect(
+      JSON.parse(
+        localStorage.getItem("painel-despesas:receitas:v1") ?? "[]",
+      )[0].titulo,
+    ).toBe("Salário")
+    expect(
+      document.querySelector<HTMLInputElement>("#receita-titulo")!.value,
+    ).toBe("")
+    expect(
+      document.querySelector<HTMLButtonElement>("#cancelar-edicao-receita")!
+        .hidden,
+    ).toBe(true)
+  })
+
   test("bloqueia alterações quando os dados persistidos estão corrompidos", async () => {
     vi.resetModules()
     document.body.innerHTML = corpo

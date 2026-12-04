@@ -234,6 +234,8 @@ const botaoDesfazerExclusao = selecionarElemento<HTMLButtonElement>(
 )
 const formReceita =
   selecionarElemento<HTMLFormElement>("#form-receita")
+const receitaFormTitle =
+  selecionarElemento<HTMLHeadingElement>("#receita-form-title")
 const receitaTitulo =
   selecionarElemento<HTMLInputElement>("#receita-titulo")
 const receitaValor =
@@ -244,12 +246,17 @@ const receitaObservacao =
   selecionarElemento<HTMLTextAreaElement>("#receita-observacao")
 const receitaMensagem =
   selecionarElemento<HTMLParagraphElement>("#receita-mensagem")
+const botaoSubmitReceita =
+  selecionarElemento<HTMLButtonElement>("#submit-receita")
+const botaoCancelarEdicaoReceita =
+  selecionarElemento<HTMLButtonElement>("#cancelar-edicao-receita")
 const listaReceitas =
   selecionarElemento<HTMLUListElement>("#lista-receitas")
 const receitasVazias =
   selecionarElemento<HTMLParagraphElement>("#receitas-vazias")
 
 let despesaEmEdicaoId: string | null = null
+let receitaEmEdicaoId: string | null = null
 let parcelaEmEdicaoBloqueada = false
 let importacaoCsvPendente: ReturnType<typeof analisarImportacaoCsv> | null =
   null
@@ -1075,6 +1082,41 @@ function salvarReceitas(): boolean {
   return repositorio.salvarReceitas(receitas)
 }
 
+function limparErrosFormularioReceita(): void {
+  for (const campo of [
+    receitaTitulo,
+    receitaValor,
+    receitaData,
+    receitaObservacao,
+  ]) {
+    campo.removeAttribute("aria-invalid")
+  }
+}
+
+function limparFormularioReceita(): void {
+  formReceita.reset()
+  receitaData.value = obterDataISOlocal()
+  limparErrosFormularioReceita()
+  receitaEmEdicaoId = null
+  receitaFormTitle.textContent = "Adicionar receita"
+  botaoSubmitReceita.textContent = "Adicionar receita"
+  botaoCancelarEdicaoReceita.hidden = true
+}
+
+function preencherFormularioReceita(receita: Receita): void {
+  limparErrosFormularioReceita()
+  receitaEmEdicaoId = receita.id
+  receitaTitulo.value = receita.titulo
+  receitaValor.value = String(receita.valor)
+  receitaData.value = obterDataParaFormulario(receita.data)
+  receitaObservacao.value = receita.observacao ?? ""
+  receitaFormTitle.textContent = "Editar receita"
+  botaoSubmitReceita.textContent = "Salvar alterações"
+  botaoCancelarEdicaoReceita.hidden = false
+  receitaMensagem.textContent = "Editando receita."
+  receitaTitulo.focus()
+}
+
 function renderizarReceitas(): void {
   listaReceitas.innerHTML = ""
   receitasVazias.hidden = receitas.length > 0
@@ -1109,15 +1151,30 @@ function renderizarReceitas(): void {
     valor.className = "expense-amount"
     valor.textContent = formatadorMoeda.format(receita.valor)
 
+    const acoes = document.createElement("div")
+    acoes.className = "expense-actions"
+
+    const editar = document.createElement("button")
+    editar.type = "button"
+    editar.className = "expense-edit"
+    editar.textContent = "Editar"
+    editar.disabled = despesasBloqueadas
+    editar.setAttribute("aria-label", `Editar receita: ${receita.titulo}`)
+    editar.addEventListener("click", () => {
+      preencherFormularioReceita(receita)
+    })
+
     const excluir = document.createElement("button")
     excluir.type = "button"
-    excluir.className = "expense-action"
+    excluir.className = "expense-delete"
     excluir.textContent = "Excluir"
     excluir.disabled = despesasBloqueadas
+    excluir.setAttribute("aria-label", `Excluir receita: ${receita.titulo}`)
     excluir.addEventListener("click", () => {
       const indice = receitas.findIndex((itemAtual) => itemAtual.id === receita.id)
       if (indice < 0) return
       receitas.splice(indice, 1)
+      if (receitaEmEdicaoId === receita.id) limparFormularioReceita()
       const foiSalva = salvarReceitas()
       renderizarReceitas()
       atualizarResumo()
@@ -1126,7 +1183,8 @@ function renderizarReceitas(): void {
         : "Receita excluída, mas não foi possível salvar neste navegador."
     })
 
-    item.append(conteudo, valor, excluir)
+    acoes.append(editar, excluir)
+    item.append(conteudo, valor, acoes)
     listaReceitas.append(item)
   }
 }
@@ -1575,6 +1633,7 @@ async function importarBackup(arquivo: File): Promise<void> {
   inputMetaMensal.value = String(backup.metaMensal)
   limitesCategoria = { ...(backup.limitesCategoria ?? {}) }
   limparFormulario()
+  limparFormularioReceita()
   atualizarListaMeses()
   renderizarLista()
   atualizarResumo()
@@ -1740,15 +1799,16 @@ formReceita.addEventListener("submit", (evento: SubmitEvent) => {
   evento.preventDefault()
   if (despesasBloqueadas) return
 
-  receitaTitulo.removeAttribute("aria-invalid")
-  receitaValor.removeAttribute("aria-invalid")
-  receitaData.removeAttribute("aria-invalid")
-  receitaObservacao.removeAttribute("aria-invalid")
+  limparErrosFormularioReceita()
 
   const titulo = receitaTitulo.value.trim()
   const valor = Number(receitaValor.value)
   const data = receitaData.value
   const observacao = receitaObservacao.value.trim()
+  const editando = receitaEmEdicaoId !== null
+  const receitaEmEdicao = editando
+    ? receitas.find((receita) => receita.id === receitaEmEdicaoId)
+    : undefined
 
   const camposInvalidos: HTMLInputElement[] = []
   if (!titulo) camposInvalidos.push(receitaTitulo)
@@ -1770,26 +1830,45 @@ formReceita.addEventListener("submit", (evento: SubmitEvent) => {
     return
   }
 
-  const novaReceita: Receita = {
-    id: crypto.randomUUID(),
-    titulo,
-    valor,
-    data,
-    ...(observacao ? { observacao } : {}),
+  if (editando && !receitaEmEdicao) {
+    limparFormularioReceita()
+    receitaMensagem.textContent =
+      "A receita selecionada não foi encontrada. Selecione-a novamente para editar."
+    return
   }
-  receitas.push(novaReceita)
+
+  if (receitaEmEdicao) {
+    receitaEmEdicao.titulo = titulo
+    receitaEmEdicao.valor = valor
+    receitaEmEdicao.data = data
+    receitaEmEdicao.observacao = observacao || undefined
+  } else {
+    receitas.push({
+      id: crypto.randomUUID(),
+      titulo,
+      valor,
+      data,
+      ...(observacao ? { observacao } : {}),
+    })
+  }
 
   const foiSalva = salvarReceitas()
-  receitaTitulo.value = ""
-  receitaValor.value = ""
-  receitaData.value = obterDataISOlocal()
-  receitaObservacao.value = ""
+  limparFormularioReceita()
   renderizarReceitas()
   atualizarResumo()
-  receitaMensagem.textContent = foiSalva
-    ? "Receita adicionada."
-    : "Receita adicionada, mas não foi possível salvar neste navegador."
+  receitaMensagem.textContent = editando
+    ? foiSalva
+      ? "Receita atualizada."
+      : "Receita atualizada, mas não foi possível salvar neste navegador."
+    : foiSalva
+      ? "Receita adicionada."
+      : "Receita adicionada, mas não foi possível salvar neste navegador."
   receitaTitulo.focus()
+})
+
+botaoCancelarEdicaoReceita.addEventListener("click", () => {
+  limparFormularioReceita()
+  receitaMensagem.textContent = "Edição cancelada."
 })
 
 botaoCancelarEdicao.addEventListener("click", () => {

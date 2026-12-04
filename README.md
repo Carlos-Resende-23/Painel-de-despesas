@@ -2,10 +2,10 @@
 
 Painel de despesas desenvolvido com Vite e TypeScript.
 
-O painel também permite cadastrar receitas e calcular o saldo disponível do mês
-(receitas menos despesas), além de mostrar quanto da renda foi economizado ou
-quanto as despesas ultrapassaram a renda. Receitas e despesas ficam salvas
-separadamente no navegador e são incluídas nos backups JSON.
+O painel também permite cadastrar, editar e excluir receitas e calcular o saldo
+disponível do mês (receitas menos despesas), além de mostrar quanto da renda
+foi economizado ou quanto as despesas ultrapassaram a renda. Receitas e despesas
+ficam salvas separadamente no navegador e são incluídas nos backups JSON.
 
 As despesas e a meta mensal são salvas no navegador. Também é possível marcar
 lançamentos com a forma de pagamento (Pix, crédito, débito ou dinheiro) e
