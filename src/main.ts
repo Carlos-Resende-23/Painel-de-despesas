@@ -1,9 +1,7 @@
 import "./style.css"
 import {
   analisarImportacaoCsv,
-  calcularEvolucaoMensal,
   calcularOcorrenciasPrevistas,
-  calcularVariacaoMensal,
   criarBackupExportado,
   ehBackup,
   encontrarDespesaDuplicada,
@@ -25,28 +23,23 @@ import {
   type LimitesCategoria,
   type Receita,
 } from "./types.ts"
-
-function obterDataISOlocal(data = new Date()): string {
-  const ano = data.getFullYear()
-  const mes = String(data.getMonth() + 1).padStart(2, "0")
-  const dia = String(data.getDate()).padStart(2, "0")
-  return `${ano}-${mes}-${dia}`
-}
-
-function obterDataParaFormulario(data?: string): string {
-  if (!data) return obterDataISOlocal()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(data)) return data
-
-  const dataBrasileira = /^(\d{2})-(\d{2})-(\d{4})$/.exec(data)
-  if (dataBrasileira) {
-    return `${dataBrasileira[3]}-${dataBrasileira[2]}-${dataBrasileira[1]}`
-  }
-
-  const dataConvertida = new Date(data)
-  return Number.isNaN(dataConvertida.getTime())
-    ? obterDataISOlocal()
-    : obterDataISOlocal(dataConvertida)
-}
+import { selecionarElemento } from "./utils/dom.ts"
+import {
+  formatadorMoeda,
+  formatarData,
+  formatarNomeMes,
+  nomesCategoria,
+  nomesFormaPagamento,
+  obterDataISOlocal,
+  obterDataParaFormulario,
+  obterMesDaData,
+  obterNomeFrequencia,
+} from "./utils/formatacao.ts"
+import {
+  atualizarGraficoCategorias as renderizarGraficoCategorias,
+  atualizarGraficoEvolucao as renderizarGraficoEvolucao,
+} from "./ui/graficos.ts"
+import { renderizarReceitas as renderizarListaReceitas } from "./ui/receitas.ts"
 
 let repositorio: RepositorioPainel
 try {
@@ -78,14 +71,6 @@ let despesasBloqueadas = estadoInicial.erro !== null
 let dadosDespesasBrutos = estadoInicial.dadosBrutos
 let erroCarregamentoDespesas = estadoInicial.erro
 let limitesCategoria: LimitesCategoria = estadoInicial.limitesCategoria
-
-function selecionarElemento<T extends Element>(seletor: string): T {
-  const elemento = document.querySelector<T>(seletor)
-  if (!elemento) {
-    throw new Error(`Elemento obrigatório não encontrado: ${seletor}`)
-  }
-  return elemento
-}
 
 const form = selecionarElemento<HTMLFormElement>("#form-despesa")
 const tituloInput = selecionarElemento<HTMLInputElement>("#titulo")
@@ -265,64 +250,6 @@ let exclusaoDesfazerPendente: {
   indice: number
 } | null = null
 let temporizadorDesfazerExclusao: number | null = null
-
-const formatadorMoeda = new Intl.NumberFormat("pt-BR", {
-  style: "currency",
-  currency: "BRL",
-})
-
-const nomesCategoria: Record<Categoria, string> = {
-  alimento: "Alimento",
-  transporte: "Transporte",
-  lazer: "Lazer",
-  saúde: "Saúde",
-  outros: "Outros",
-}
-
-const nomesFormaPagamento: Record<FormaPagamento, string> = {
-  pix: "Pix",
-  credito: "Crédito",
-  debito: "Débito",
-  dinheiro: "Dinheiro",
-}
-
-function obterNomeFrequencia(frequencia?: string): string {
-  switch (frequencia) {
-    case "trimestral":
-      return "Trimestral"
-    case "anual":
-      return "Anual"
-    default:
-      return "Mensal"
-  }
-}
-
-function obterMesDaData(dataISO?: string): string {
-  const data = dataISO ?? obterDataISOlocal()
-  if (/^\d{4}-\d{2}-\d{2}$/.test(data)) return data.slice(0, 7)
-
-  const dataBrasileira = /^(\d{2})-(\d{2})-(\d{4})$/.exec(data)
-  if (dataBrasileira) return `${dataBrasileira[3]}-${dataBrasileira[2]}`
-
-  const dataConvertida = new Date(data)
-  return Number.isNaN(dataConvertida.getTime())
-    ? obterDataISOlocal().slice(0, 7)
-    : obterDataISOlocal(dataConvertida).slice(0, 7)
-}
-
-function formatarData(dataISO?: string): string {
-  const data = obterDataParaFormulario(dataISO)
-  const [ano, mes, dia] = data.split("-").map(Number)
-  return new Date(ano, mes - 1, dia).toLocaleDateString("pt-BR")
-}
-
-function formatarNomeMes(anoMes: string): string {
-  const [ano, mes] = anoMes.split("-").map(Number)
-  return new Date(ano, mes - 1, 1).toLocaleDateString("pt-BR", {
-    month: "long",
-    year: "numeric",
-  })
-}
 
 function obterOcorrenciasPrevistas(): OcorrenciaPrevista[] {
   return calcularOcorrenciasPrevistas(despesas)
@@ -551,113 +478,19 @@ function atualizarListaMeses(): void {
 }
 
 function atualizarGraficoCategorias(despesasVisiveis: Despesa[]): void {
-  const totais = CATEGORIAS.map((categoria) => ({
-    categoria,
-    total: somarDespesas(despesasVisiveis, { categoria }),
-  }))
-
-  const maiorTotal = Math.max(...totais.map((item) => item.total), 0)
-  const categoriaEmDestaque = totais.reduce(
-    (maior, item) => (item.total > maior.total ? item : maior),
-    totais[0] ?? { categoria: "alimento", total: 0 },
+  renderizarGraficoCategorias(
+    chartCategorias,
+    chartCaption,
+    despesasVisiveis,
   )
-
-  chartCategorias.innerHTML = ""
-
-  for (const item of totais) {
-    const linha = document.createElement("div")
-    linha.className = "chart-row"
-
-    const label = document.createElement("span")
-    label.className = "chart-label"
-    label.textContent = nomesCategoria[item.categoria]
-
-    const track = document.createElement("div")
-    track.className = "chart-track"
-
-    const barra = document.createElement("span")
-    barra.className = "chart-bar"
-    barra.dataset.chartCategory = item.categoria
-    barra.style.width =
-      maiorTotal > 0 ? `${(item.total / maiorTotal) * 100}%` : "0%"
-    track.append(barra)
-
-    const valor = document.createElement("strong")
-    valor.className = "chart-value"
-    valor.textContent = formatadorMoeda.format(item.total)
-
-    linha.append(label, track, valor)
-    chartCategorias.append(linha)
-  }
-
-  const totalGasto = somarValores(despesasVisiveis.map(({ valor }) => valor))
-
-  if (totalGasto > 0 && categoriaEmDestaque.total > 0) {
-    const percentual = Math.round(
-      (categoriaEmDestaque.total / totalGasto) * 100,
-    )
-    chartCaption.textContent = `${percentual}% em ${nomesCategoria[categoriaEmDestaque.categoria]}`
-  } else {
-    chartCaption.textContent = "Sem dados"
-  }
 }
 
 function atualizarGraficoEvolucao(): void {
-  const meses = calcularEvolucaoMensal(despesas)
-
-  const maiorTotal = Math.max(...meses.map((mes) => mes.total), 0)
-  graficoEvolucao.innerHTML = ""
-
-  for (const [indice, mes] of meses.entries()) {
-    const data = new Date(`${mes.mes}-01T00:00:00`)
-    const linha = document.createElement("div")
-    linha.className = "trend-row"
-    linha.setAttribute("role", "listitem")
-    linha.setAttribute(
-      "aria-label",
-      `${formatarNomeMes(mes.mes)}: ${formatadorMoeda.format(mes.total)}`,
-    )
-
-    const rotulo = document.createElement("span")
-    rotulo.className = "trend-label"
-    rotulo.textContent = `${data.toLocaleDateString("pt-BR", { month: "short" }).replace(/\.$/, "")}/${String(data.getFullYear()).slice(-2)}`
-
-    const trilha = document.createElement("div")
-    trilha.className = "trend-track"
-    trilha.setAttribute("aria-hidden", "true")
-
-    const barra = document.createElement("span")
-    barra.className = "trend-bar"
-    barra.style.width =
-      maiorTotal > 0 ? `${(mes.total / maiorTotal) * 100}%` : "0%"
-    if (indice === meses.length - 1) barra.classList.add("is-current")
-    trilha.append(barra)
-
-    const valor = document.createElement("strong")
-    valor.className = "trend-value"
-    valor.textContent = formatadorMoeda.format(mes.total)
-
-    linha.append(rotulo, trilha, valor)
-    graficoEvolucao.append(linha)
-  }
-
-  const variacao = calcularVariacaoMensal(despesas)
-  if (!variacao) return
-
-  const nomeMesAnterior = formatarNomeMes(variacao.mesAnterior)
-  if (variacao.direcao === "igual") {
-    comparacaoEvolucao.textContent =
-      variacao.totalAtual === 0
-        ? "Sem gastos registrados nos dois últimos meses."
-        : `Mesmo valor de ${nomeMesAnterior}.`
-  } else if (variacao.totalAnterior === 0) {
-    comparacaoEvolucao.textContent = `Sem gastos em ${nomeMesAnterior}; ${formatadorMoeda.format(variacao.totalAtual)} no mês atual.`
-  } else {
-    const direcao = variacao.direcao === "aumento" ? "Aumento" : "Queda"
-    const detalhePercentual =
-      variacao.percentual > 0 ? ` (${variacao.percentual}%)` : ""
-    comparacaoEvolucao.textContent = `${direcao} de ${formatadorMoeda.format(Math.abs(variacao.diferenca))}${detalhePercentual} em relação a ${nomeMesAnterior}.`
-  }
+  renderizarGraficoEvolucao(
+    graficoEvolucao,
+    comparacaoEvolucao,
+    despesas,
+  )
 }
 
 function inicializarLimitesCategoria(): void {
@@ -1118,75 +951,29 @@ function preencherFormularioReceita(receita: Receita): void {
 }
 
 function renderizarReceitas(): void {
-  listaReceitas.innerHTML = ""
-  receitasVazias.hidden = receitas.length > 0
-
-  const receitasOrdenadas = [...receitas].sort((a, b) =>
-    (b.data ?? "").localeCompare(a.data ?? ""),
+  renderizarListaReceitas(
+    {
+      lista: listaReceitas,
+      vazia: receitasVazias,
+      bloqueadas: despesasBloqueadas,
+      aoEditar: preencherFormularioReceita,
+      aoExcluir: (receita) => {
+        const indice = receitas.findIndex(
+          (itemAtual) => itemAtual.id === receita.id,
+        )
+        if (indice < 0) return
+        receitas.splice(indice, 1)
+        if (receitaEmEdicaoId === receita.id) limparFormularioReceita()
+        const foiSalva = salvarReceitas()
+        renderizarReceitas()
+        atualizarResumo()
+        receitaMensagem.textContent = foiSalva
+          ? "Receita excluída."
+          : "Receita excluída, mas não foi possível salvar neste navegador."
+      },
+    },
+    receitas,
   )
-
-  for (const receita of receitasOrdenadas) {
-    const item = document.createElement("li")
-    item.className = "expense-item"
-
-    const conteudo = document.createElement("div")
-    conteudo.className = "expense-details"
-
-    const titulo = document.createElement("strong")
-    titulo.className = "expense-title"
-    titulo.textContent = receita.titulo
-
-    const meta = document.createElement("span")
-    meta.className = "expense-meta"
-    meta.textContent = formatarData(receita.data)
-
-    const observacao = document.createElement("p")
-    observacao.className = "expense-observation"
-    observacao.textContent = receita.observacao ?? ""
-    observacao.hidden = !receita.observacao
-
-    conteudo.append(titulo, meta, observacao)
-
-    const valor = document.createElement("strong")
-    valor.className = "expense-amount"
-    valor.textContent = formatadorMoeda.format(receita.valor)
-
-    const acoes = document.createElement("div")
-    acoes.className = "expense-actions"
-
-    const editar = document.createElement("button")
-    editar.type = "button"
-    editar.className = "expense-edit"
-    editar.textContent = "Editar"
-    editar.disabled = despesasBloqueadas
-    editar.setAttribute("aria-label", `Editar receita: ${receita.titulo}`)
-    editar.addEventListener("click", () => {
-      preencherFormularioReceita(receita)
-    })
-
-    const excluir = document.createElement("button")
-    excluir.type = "button"
-    excluir.className = "expense-delete"
-    excluir.textContent = "Excluir"
-    excluir.disabled = despesasBloqueadas
-    excluir.setAttribute("aria-label", `Excluir receita: ${receita.titulo}`)
-    excluir.addEventListener("click", () => {
-      const indice = receitas.findIndex((itemAtual) => itemAtual.id === receita.id)
-      if (indice < 0) return
-      receitas.splice(indice, 1)
-      if (receitaEmEdicaoId === receita.id) limparFormularioReceita()
-      const foiSalva = salvarReceitas()
-      renderizarReceitas()
-      atualizarResumo()
-      receitaMensagem.textContent = foiSalva
-        ? "Receita excluída."
-        : "Receita excluída, mas não foi possível salvar neste navegador."
-    })
-
-    acoes.append(editar, excluir)
-    item.append(conteudo, valor, acoes)
-    listaReceitas.append(item)
-  }
 }
 
 function atualizarVisibilidadeTiposDespesa(): void {
