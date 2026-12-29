@@ -1827,3 +1827,15 @@ receitaData.value = obterDataISOlocal()
 renderizarReceitas()
 atualizarResumo()
 limparFormulario()
+
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`, {
+        scope: import.meta.env.BASE_URL,
+      })
+      .catch((erro: unknown) => {
+        console.error("Não foi possível ativar o modo offline.", erro)
+      })
+  })
+}

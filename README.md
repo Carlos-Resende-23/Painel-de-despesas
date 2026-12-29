@@ -47,6 +47,10 @@ O workflow em `.github/workflows/deploy.yml` compila e publica o site no GitHub
 Pages a cada push para `main`. Nas configurações do repositório, selecione
 **Settings > Pages > Build and deployment > Source > GitHub Actions**.
 
+Após abrir o painel uma vez com conexão, ele pode ser instalado pelo navegador e
+aberto offline. A interface em cache é atualizada quando uma nova versão do site
+é publicada; despesas e receitas continuam salvas localmente no navegador.
+
 Para gerar o site localmente, execute `npm ci` e `npm run build`. Os arquivos
 prontos para publicação serão criados em `dist`.
 
